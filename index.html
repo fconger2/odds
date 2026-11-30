@@ -134,6 +134,10 @@ const KALSHI_WORDS = {
   player_triple_double:["triple-double","triple double"], player_anytime_td:["touchdown"], player_pass_yds:["passing yard"],
   player_pass_attempts:["pass attempt","passing attempt"], player_pass_completions:["completion"], player_rush_yds:["rushing yard"],
   player_reception_yds:["receiving yard"], player_receptions:["reception"],
+  player_rush_attempts:["rushing attempt","rush attempt","carries"], player_pass_tds:["passing touchdown","passing td","pass td"],
+  player_rush_reception_yds:["rushing + receiving","rush + rec","rushing and receiving","rush+rec"],
+  player_pass_rush_yds:["passing + rushing","pass + rush","passing and rushing","pass+rush"],
+  player_pass_interceptions:["interception"],
 };
 const KALSHI_PREFIX = { nba:"KXNBA", nfl:"KXNFL", ncaab:"KXNCAAMB", ncaaf:"KXNCAAF" };
 const KALSHI_SKIP = ["series","leader","contest","season","mvp","h2h","head-to-head","first","champion","award","career","record",
@@ -393,7 +397,7 @@ async function run() {
     else if (!pkey) notes.push("Novig skipped (no OddsPapi key)");
     for (const extra of await Promise.all(jobs))
       for (const [k, v] of Object.entries(extra)) (lines[k] ||= []).push(...v);
-    notes.push("Betr and XBet not included.");
+    notes.push("Betr and XBet not included. (v12)");
     render(lines, sideF, lineF, game, notes, remaining);
   } catch (e) {
     const msg = e.message === "Failed to fetch" ? "Couldn't reach the odds site (check signal, or it may block phone browsers)." : e.message;
