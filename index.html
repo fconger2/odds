@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Best Odds">
+<meta name="theme-color" content="#0d1117">
+<title>Best Odds</title>
+<style>
+  :root {
+    --bg: #0d1117; --card: #161b22; --line: #2a313c; --text: #e6edf3; --muted: #8b949e;
+    --green: #2ecc71; --green-bg: #12301f; --red: #ff6b6b; --accent: #3b82f6;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+  }
+  main { max-width: 520px; margin: 0 auto; padding: 16px; }
+  header { display: flex; align-items: center; justify-content: space-between; margin: 4px 0 14px; }
+  h1 { font-size: 22px; margin: 0; letter-spacing: -0.3px; }
+  button.icon { background: none; border: 1px solid var(--line); color: var(--muted); border-radius: 10px; padding: 6px 10px; font-size: 14px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-bottom: 14px; }
+  label { display: block; font-size: 13px; color: var(--muted); margin: 10px 0 4px; }
+  label:first-child { margin-top: 0; }
+  input, select {
+    width: 100%; padding: 12px; font-size: 16px; color: var(--text);
+    background: #0d1117; border: 1px solid var(--line); border-radius: 10px; -webkit-appearance: none; appearance: none;
+  }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .go {
+    width: 100%; margin-top: 14px; padding: 14px; font-size: 17px; font-weight: 600;
+    background: var(--accent); color: white; border: 0; border-radius: 12px;
+  }
+  .go:disabled { opacity: .6; }
+  .best {
+    background: var(--green-bg); border: 1px solid var(--green); border-radius: 14px;
+    padding: 14px; margin-bottom: 14px; font-weight: 700; color: var(--green); font-size: 18px;
+  }
+  .best small { display: block; color: var(--text); font-weight: 500; font-size: 14px; margin-top: 2px; }
+  .linehead { font-weight: 600; margin-bottom: 8px; }
+  .book { display: flex; justify-content: space-between; padding: 9px 0; border-top: 1px solid var(--line); }
+  .book:first-of-type { border-top: 0; }
+  .book.top { color: var(--green); font-weight: 700; }
+  .odds { font-variant-numeric: tabular-nums; font-weight: 600; }
+  .muted { color: var(--muted); font-size: 13px; }
+  .err { color: var(--red); font-size: 13px; }
+  .notes { margin-top: 6px; }
+  details summary { color: var(--muted); font-size: 14px; cursor: pointer; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Best Odds</h1>
+    <button class="icon" id="keysBtn">Keys</button>
+  </header>
+
+  <div class="card" id="keysCard" hidden>
+    <label for="oddsKey">The Odds API key</label>
+    <input id="oddsKey" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <label for="papiKey">OddsPapi key (for Novig)</label>
+    <input id="papiKey" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <button class="go" id="saveKeys">Save keys</button>
+    <p class="muted">Keys are saved on this phone only.</p>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <div>
+        <label for="sport">Sport</label>
+        <select id="sport">
+          <option value="nba">NBA</option>
+          <option value="nfl">NFL</option>
+          <option value="ncaab">College BB</option>
+          <option value="ncaaf">College FB</option>
+        </select>
+      </div>
+      <div>
+        <label for="market">Bet</label>
+        <select id="market"></select>
+      </div>
+    </div>
+    <label for="player">Player (or team for moneyline)</label>
+    <input id="player" placeholder="e.g. Gilgeous" autocapitalize="words">
+    <label for="team">Team in the game</label>
+    <input id="team" placeholder="e.g. thunder" autocapitalize="off">
+    <div class="row">
+      <div>
+        <label for="line">Line (optional)</label>
+        <input id="line" inputmode="decimal" placeholder="31.5">
+      </div>
+      <div>
+        <label for="side">Side</label>
+        <select id="side">
+          <option value="">Both</option>
+          <option value="over">Over</option>
+          <option value="under">Under</option>
+          <option value="yes">Yes</option>
+          <option value="no">No</option>
+        </select>
+      </div>
+    </div>
+    <button class="go" id="go">Find best price</button>
+  </div>
+
+  <div id="out"></div>
+</main>
+
+<script>
+// ---------------- settings ----------------
+const BOOKS = { draftkings: "DraftKings / Courtside", fanduel: "FanDuel", williamhill_us: "Caesars" };
+const SPORTS = { nba: "basketball_nba", nfl: "americanfootball_nfl", ncaab: "basketball_ncaab", ncaaf: "americanfootball_ncaaf" };
+const MARKETS = {
+  nba: [["player_points","Points"],["player_rebounds","Rebounds"],["player_assists","Assists"],["player_threes","3-pointers"],
+        ["player_points_rebounds_assists","Pts+Reb+Ast"],["player_points_rebounds","Pts+Reb"],["player_points_assists","Pts+Ast"],
+        ["player_rebounds_assists","Reb+Ast"],["player_double_double","Double-double"],["player_triple_double","Triple-double"],
+        ["player_blocks","Blocks"],["player_steals","Steals"],["h2h","Moneyline"]],
+  nfl: [["player_anytime_td","Anytime TD"],["player_pass_yds","Pass yds"],["player_pass_attempts","Pass attempts"],
+        ["player_pass_completions","Completions"],["player_pass_tds","Pass TDs"],["player_rush_yds","Rush yds"],
+        ["player_rush_attempts","Rush attempts"],["player_reception_yds","Rec yds"],["player_receptions","Receptions"],
+        ["player_rush_reception_yds","Rush+Rec yds"],["player_pass_rush_yds","Pass+Rush yds"],["h2h","Moneyline"]],
+};
+MARKETS.ncaab = MARKETS.nba; MARKETS.ncaaf = MARKETS.nfl;
+
+const KALSHI_WORDS = {
+  player_points:["point"], player_rebounds:["rebound"], player_assists:["assist"], player_threes:["three","3-point","3pt"],
+  player_points_rebounds_assists:["pts+reb+ast","points + rebounds + assists","pra"], player_points_rebounds:["points + rebounds","pts+reb"],
+  player_points_assists:["points + assists","pts+ast"], player_rebounds_assists:["rebounds + assists","reb+ast"],
+  player_blocks:["block"], player_steals:["steal"], player_double_double:["double-double","double double"],
+  player_triple_double:["triple-double","triple double"], player_anytime_td:["touchdown"], player_pass_yds:["passing yard"],
+  player_pass_attempts:["pass attempt","passing attempt"], player_pass_completions:["completion"], player_rush_yds:["rushing yard"],
+  player_reception_yds:["receiving yard"], player_receptions:["reception"],
+};
+const KALSHI_PREFIX = { nba:"KXNBA", nfl:"KXNFL", ncaab:"KXNCAAMB", ncaaf:"KXNCAAF" };
+const KALSHI_SKIP = ["series","leader","contest","season","mvp","h2h","head-to-head","first","champion","award","career","record",
+  "most ","bench","half","quarter","ladder","escalator","draft","compete","return","contract","of the","international","join"];
+const NOVIG_TYPES = {
+  player_points:["playertotals-points","players-points"], player_rebounds:["playertotals-rebounds","players-rebounds"],
+  player_assists:["playertotals-assists","players-assists"], player_threes:["playertotals-3pointers","playertotals-3pointer","players-3pointers"],
+  player_points_rebounds_assists:["playertotals-ptsassreb","players-ptsassreb"], player_points_rebounds:["playertotals-ptsreb","players-ptsreb"],
+  player_points_assists:["playertotals-ptsass","players-ptsass"], player_rebounds_assists:["playertotals-assreb","players-assreb"],
+  player_double_double:["players-doubledouble"], player_triple_double:["players-tripletriple"],
+  player_blocks:["playertotals-blocks","players-blocks"], player_steals:["playertotals-steals","players-steals"],
+};
+const PAPI_SPORT = { nba:"basketball", ncaab:"basketball", nfl:"american football", ncaaf:"american football" };
+const PAPI_TOUR = { nba:["nba"], nfl:["nfl"], ncaab:["ncaa division i","ncaab"], ncaaf:["ncaa division i, fbs","ncaaf","fbs"] };
+
+// ---------------- small helpers ----------------
+const $ = id => document.getElementById(id);
+const store = {
+  get(k, d = null) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+};
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const prob = o => o > 0 ? 100 / (o + 100) : -o / (-o + 100);
+const fmt = o => (o > 0 ? "+" : "") + Math.round(o);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;" }[c]));
+const qs = p => new URLSearchParams(p).toString();
+
+async function getJSON(url, tries = 4) {
+  for (let i = 0; i < tries; i++) {
+    const r = await fetch(url);
+    if (r.status === 429 && i < tries - 1) {
+      let wait = 1500 * (i + 1);
+      try { const b = await r.json(); if (b?.error?.retryMs) wait = b.error.retryMs + 300; } catch {}
+      await sleep(wait); continue;
+    }
+    if (r.status === 404) return [];
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    return { data: await r.json(), headers: r.headers };
+  }
+  throw new Error("rate limited");
+}
+const addLine = (lines, side, point, desc, book, odds) => {
+  const k = JSON.stringify([side, point, desc]);
+  (lines[k] ||= []).push([book, odds]);
+};
+
+// ---------------- The Odds API (DK, FD, Caesars) ----------------
+async function oddsApi(sport, market, player, team, key) {
+  const ev = await getJSON(`https://api.the-odds-api.com/v4/sports/${SPORTS[sport]}/events?${qs({ apiKey: key })}`);
+  let events = ev.data || [];
+  const t = team.toLowerCase();
+  if (t) events = events.filter(e => e.home_team.toLowerCase().includes(t) || e.away_team.toLowerCase().includes(t));
+  if (!events.length) throw new Error("No upcoming game found for that team");
+  const p = player.toLowerCase();
+  let remaining = null, lines = {}, game = events[0];
+  for (const e of events.slice(0, t ? 1 : 6)) {
+    const r = await getJSON(`https://api.the-odds-api.com/v4/sports/${SPORTS[sport]}/events/${e.id}/odds?` +
+      qs({ apiKey: key, regions: "us", markets: market, bookmakers: Object.keys(BOOKS).join(","), oddsFormat: "american" }));
+    remaining = r.headers?.get("x-requests-remaining");
+    for (const bm of r.data.bookmakers || []) {
+      const name = BOOKS[bm.key]; if (!name) continue;
+      for (const m of bm.markets || []) for (const o of m.outcomes || []) {
+        const full = o.description || o.name || "";
+        if (!full.toLowerCase().includes(p)) continue;
+        if (m.key === "h2h") addLine(lines, "ML", null, full, name, o.price);
+        else addLine(lines, o.name, o.point ?? null, full, name, o.price);
+      }
+    }
+    if (Object.keys(lines).length) { game = e; break; }
+  }
+  return { lines, game, remaining };
+}
+
+// ---------------- Kalshi (free, fee included) ----------------
+async function kalshi(sport, market, who) {
+  const base = "https://api.elections.kalshi.com/trade-api/v2";
+  const series = (await getJSON(`${base}/series?${qs({ category: "Sports" })}`)).data.series || [];
+  const prefix = KALSHI_PREFIX[sport];
+  const words = KALSHI_WORDS[market] || [];
+  let cand = series.filter(s => (s.ticker || "").toUpperCase().startsWith(prefix));
+  if (market === "player_anytime_td" && sport === "nfl") {
+    const known = Object.fromEntries(cand.map(s => [s.ticker, s]));
+    cand = ["KXNFLTD", "KXNFLGAMETD", "KXNFLANYTD"].filter(t => known[t]).map(t => known[t]);
+  } else {
+    cand = cand.filter(s => {
+      const ti = (s.title || "").toLowerCase();
+      return (ti.includes("player") || ti.includes("touchdown") || ti.includes("scorer")) &&
+        !KALSHI_SKIP.some(w => ti.includes(w)) && words.some(w => ti.includes(w));
+    });
+    if (!words.join(" ").includes("+")) {
+      const noCombo = cand.filter(s => !(s.title || "").includes("+"));
+      if (noCombo.length) cand = noCombo;
+    }
+  }
+  const q = who.toLowerCase();
+  const rows = [];
+  for (const s of cand.slice(0, 5)) {
+    if (rows.length) break;
+    let cursor = null;
+    do {
+      const r = await getJSON(`${base}/markets?${qs({ series_ticker: s.ticker, status: "open", limit: 1000, mve_filter: "exclude", ...(cursor ? { cursor } : {}) })}`);
+      for (const m of r.data.markets || []) {
+        const text = ["yes_sub_title", "title", "subtitle", "ticker"].map(k => m[k] || "").join(" ").toLowerCase();
+        if (!text.includes(q)) continue;
+        if ([" first"," last","1st ","2+ t","two ","3+ t","quarter"].some(w => text.includes(w))) continue;
+        for (const [side, k] of [["YES", "yes_ask_dollars"], ["NO", "no_ask_dollars"]]) {
+          const p = parseFloat(m[k] || 0);
+          if (!(p > 0 && p < 1)) continue;
+          const cost = p + 0.07 * p * (1 - p);
+          const odds = cost >= 0.5 ? -100 * cost / (1 - cost) : 100 * (1 - cost) / cost;
+          rows.push({ side, odds, text, ticker: (m.ticker || "").toLowerCase() });
+        }
+      }
+      cursor = r.data.cursor;
+      await sleep(300);
+    } while (cursor);
+  }
+  const lines = {};
+  for (const r of rows) {
+    let m = r.text.match(/(\d+(?:\.\d+)?)\s*\+/) || r.text.match(/(?:over|above|at least)\s*(\d+(?:\.\d+)?)/);
+    if (market === "player_anytime_td") {
+      const tn = r.ticker.match(/-(\d+)$/);
+      const n = m ? parseFloat(m[1]) : (tn ? parseFloat(tn[1]) : null);
+      if (n === 1 || (n === null && /anytime|score/.test(r.text))) m = null; else continue;
+    }
+    if (m) {
+      const n = parseFloat(m[1]);
+      const point = Number.isInteger(n) && r.text.includes("+") ? n - 0.5 : n;
+      addLine(lines, r.side === "YES" ? "Over" : "Under", point, who, "Kalshi (fee incl.)", Math.round(r.odds));
+    } else {
+      addLine(lines, r.side === "YES" ? "Yes" : "No", null, who, "Kalshi (fee incl.)", Math.round(r.odds));
+    }
+  }
+  return lines;
+}
+
+// ---------------- Novig (via OddsPapi) ----------------
+async function papi(path, params, key) {
+  return (await getJSON(`https://api.oddspapi.io/v4/${path}?${qs({ ...params, apiKey: key })}`)).data;
+}
+async function papiSetup(sport, key) {
+  const cached = store.get("papi_" + sport);
+  if (cached && cached.v === 2 && Date.now() - cached.saved < 7 * 864e5) return cached;
+  const sports = await papi("sports", {}, key);
+  const sportId = (sports.find(s => (s.sportName || JSON.stringify(s)).toLowerCase().includes(PAPI_SPORT[sport])) || {}).sportId;
+  if (sportId == null) throw new Error("sport not found");
+  const tours = await papi("tournaments", { sportId }, key);
+  let tourId = null;
+  for (const want of PAPI_TOUR[sport]) {
+    const t = tours.find(t => { const n = (t.tournamentName || "").toLowerCase(); return n === want || (want.length > 3 && n.startsWith(want)); });
+    if (t) { tourId = t.tournamentId; break; }
+  }
+  if (tourId == null) throw new Error("league not found");
+  const markets = {};
+  for (const m of await papi("markets", { sportId }, key)) {
+    if (m.playerProp || (m.marketType === "moneyline" && m.period === "result"))
+      markets[m.marketId] = { type: m.marketType || "", name: m.marketName || "", handicap: m.handicap,
+        outcomes: Object.fromEntries((m.outcomes || []).map(o => [o.outcomeId, o.outcomeName])) };
+  }
+  const entry = { sportId, tourId, markets, saved: Date.now(), v: 2 };
+  store.set("papi_" + sport, entry);
+  return entry;
+}
+async function novig(sport, market, who, teams, key) {
+  const setup = await papiSetup(sport, key);
+  const day = d => new Date(Date.now() + d * 864e5).toISOString().slice(0, 10);
+  const fixtures = await papi("fixtures", { tournamentId: setup.tourId, from: day(-1), to: day(7) }, key);
+  const tw = teams.map(t => t.toLowerCase());
+  const fx = (Array.isArray(fixtures) ? fixtures : []).find(f => f.statusName !== "Finished" &&
+    tw.some(t => `${f.participant1Name} ${f.participant2Name}`.toLowerCase().includes(t.split(" ").pop())));
+  if (!fx) throw new Error("game not found");
+  const odds = await papi("odds", { fixtureId: fx.fixtureId, bookmakers: "novig.us" }, key);
+  const book = odds?.bookmakerOdds?.["novig.us"];
+  if (!book) throw new Error("no prices yet");
+  const q = who.toLowerCase();
+  const lines = {};
+  const label = l => typeof l === "number" ? `Novig ($${Math.round(l).toLocaleString()} avail)` : "Novig";
+  for (const [mid, m] of Object.entries(book.markets || {})) {
+    const def = setup.markets[mid]; if (!def) continue;
+    if (market === "h2h") {
+      if (def.type !== "moneyline") continue;
+      for (const [oid, o] of Object.entries(m.outcomes || {})) {
+        const team = { "1": fx.participant1Name, "2": fx.participant2Name }[def.outcomes[oid]] || "";
+        if (!team.toLowerCase().includes(q.split(" ").pop())) continue;
+        for (const p of Object.values(o.players || {}))
+          if (p.active !== false && p.priceAmerican) addLine(lines, "ML", null, who, label(p.limit), +p.priceAmerican);
+      }
+      continue;
+    }
+    const wanted = NOVIG_TYPES[market];
+    const nm = def.name.toLowerCase();
+    if (wanted ? !wanted.includes(def.type)
+        : (!(KALSHI_WORDS[market] || []).some(w => nm.includes(w)) || ["first","last","2+","3+","half","quarter"].some(w => nm.includes(w)))) continue;
+    for (const [oid, o] of Object.entries(m.outcomes || {})) {
+      const oname = def.outcomes[oid] || "";
+      for (const p of Object.values(o.players || {})) {
+        if (p.active === false || !p.priceAmerican) continue;
+        const raw = p.playerName || "";
+        const full = raw.includes(",") ? raw.split(",").map(s => s.trim()).reverse().join(" ") : raw;
+        if (!full.toLowerCase().includes(q) && !raw.toLowerCase().includes(q)) continue;
+        const point = def.type.startsWith("playertotals") ? def.handicap : null;
+        addLine(lines, oname, point, full, label(p.limit), +p.priceAmerican);
+      }
+    }
+  }
+  return lines;
+}
+
+// ---------------- run ----------------
+function render(lines, sideF, lineF, game, notes, remaining) {
+  const out = $("out");
+  const keys = Object.keys(lines).map(k => [JSON.parse(k), lines[k]])
+    .filter(([[side, point]]) => (!sideF || side.toLowerCase() === sideF) &&
+      (lineF === null || point === lineF || side === `${lineF}+`))
+    .sort((a, b) => (a[0][2] || "").localeCompare(b[0][2] || "") || (a[0][1] ?? 0) - (b[0][1] ?? 0));
+  let html = "";
+  const bests = [];
+  for (const [[side, point, desc], prices] of keys) {
+    const seen = new Set(), uniq = [];
+    for (const [b, o] of prices.sort((x, y) => prob(x[1]) - prob(y[1]))) {
+      const k = b.split(" (")[0]; if (!seen.has(k)) { seen.add(k); uniq.push([b, o]); }
+    }
+    const lt = point !== null && point !== undefined ? `${side} ${point}` : side;
+    bests.push(`${desc} ${lt} → ${uniq[0][0].split(" (")[0]} ${fmt(uniq[0][1])}`);
+    html += `<div class="card"><div class="linehead">${esc(desc)} · ${esc(lt)}</div>` +
+      uniq.map(([b, o], i) => `<div class="book${i ? "" : " top"}"><span>${esc(b)}</span><span class="odds">${fmt(o)}</span></div>`).join("") +
+      `</div>`;
+  }
+  let top = "";
+  if (bests.length === 1) top = `<div class="best">BEST: ${esc(bests[0])}</div>`;
+  else if (bests.length) top = `<div class="best">BEST BETS<small>${bests.map(esc).join("<br>")}</small></div>`;
+  else html = `<div class="card">No prices found for that bet at your books. Try without the line.</div>`;
+  const gameTxt = game ? `<div class="muted" style="margin-bottom:10px">${esc(game.away_team)} @ ${esc(game.home_team)}</div>` : "";
+  const foot = `<div class="muted notes">${notes.map(esc).join("<br>")}${remaining ? `<br>Odds API credits left: ${esc(remaining)}` : ""}</div>`;
+  out.innerHTML = gameTxt + top + html + foot;
+}
+
+async function run() {
+  const key = store.get("oddsKey", ""), pkey = store.get("papiKey", "");
+  if (!key) { $("keysCard").hidden = false; $("out").innerHTML = `<div class="card err">Add your Odds API key first.</div>`; return; }
+  const sport = $("sport").value, market = $("market").value;
+  const player = $("player").value.trim(), team = $("team").value.trim();
+  const lineF = $("line").value.trim() === "" ? null : parseFloat($("line").value);
+  const sideF = $("side").value;
+  if (!player) return;
+  store.set("last", { sport, market, player, team, line: $("line").value, side: sideF });
+  const btn = $("go"); btn.disabled = true; btn.textContent = "Checking books…";
+  $("out").innerHTML = "";
+  const notes = [];
+  try {
+    const { lines, game, remaining } = await oddsApi(sport, market, player, team, key);
+    const who = (Object.keys(lines).map(k => JSON.parse(k)[2]).find(d => d && d.toLowerCase().includes(player.toLowerCase()))) || player;
+    const teams = game ? [game.home_team, game.away_team] : [];
+    const jobs = [];
+    if (market !== "h2h") jobs.push(kalshi(sport, market, who).catch(e => { notes.push(`Kalshi: ${e.message}`); return {}; }));
+    if (pkey && teams.length) jobs.push(novig(sport, market, who, teams, pkey).catch(e => { notes.push(`Novig: ${e.message}`); return {}; }));
+    else if (!pkey) notes.push("Novig skipped (no OddsPapi key)");
+    for (const extra of await Promise.all(jobs))
+      for (const [k, v] of Object.entries(extra)) (lines[k] ||= []).push(...v);
+    notes.push("Betr and XBet not included.");
+    render(lines, sideF, lineF, game, notes, remaining);
+  } catch (e) {
+    const msg = e.message === "Failed to fetch" ? "Couldn't reach the odds site (check signal, or it may block phone browsers)." : e.message;
+    $("out").innerHTML = `<div class="card err">${esc(msg)}</div>`;
+  } finally {
+    btn.disabled = false; btn.textContent = "Find best price";
+  }
+}
+
+// ---------------- setup ----------------
+function fillMarkets(keep) {
+  const sel = $("market");
+  sel.innerHTML = MARKETS[$("sport").value].map(([v, t]) => `<option value="${v}">${t}</option>`).join("");
+  if (keep && [...sel.options].some(o => o.value === keep)) sel.value = keep;
+}
+$("sport").addEventListener("change", () => fillMarkets());
+$("keysBtn").addEventListener("click", () => { $("keysCard").hidden = !$("keysCard").hidden; });
+$("saveKeys").addEventListener("click", () => {
+  store.set("oddsKey", $("oddsKey").value.trim()); store.set("papiKey", $("papiKey").value.trim());
+  $("keysCard").hidden = true;
+});
+$("go").addEventListener("click", run);
+["player", "team", "line"].forEach(id => $(id).addEventListener("keydown", e => { if (e.key === "Enter") run(); }));
+
+$("oddsKey").value = store.get("oddsKey", ""); $("papiKey").value = store.get("papiKey", "");
+if (!store.get("oddsKey", "")) $("keysCard").hidden = false;
+const last = store.get("last");
+if (last) { $("sport").value = last.sport; fillMarkets(last.market); $("player").value = last.player; $("team").value = last.team; $("line").value = last.line; $("side").value = last.side; }
+else fillMarkets();
+</script>
+</body>
+</html>
